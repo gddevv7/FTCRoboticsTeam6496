@@ -1,0 +1,12 @@
+The camera we use, logitech C270 tops out at 30 FPS. 
+
+All values are in **inches** and **degrees**
+| Parameter | Description |
+| --- | --- |
+| `x` | Right of the camera centerline |
+| `y` | Forward distance from the camera |
+| `z` | Up |
+| `range` | Straight-line distance to the tag |
+| `bearing` | Horizontal angle from the camera centerline to the tag |
+| `elevation` | Vertical angle to the tag |
+| `yaw`, `pitch`, `roll` | Tag orientation relative to the camera |
