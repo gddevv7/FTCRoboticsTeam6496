@@ -1,1 +1,49 @@
+package org.firstinspires.ftc.teamcode;
 
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+
+import org.firstinspires.ftc.vision.apriltag.AprilTagDetection;
+import org.firstinspires.ftc.robotcore.external.navigation.AprilTagPoseFtc;
+
+@TeleOp(name = "AprilTagVisionTest", group = "Vision")
+public class AprilTagVisionTest extends LinearOpMode {
+
+    @Override
+    public void runOpMode() {
+        // "Webcam 1" must match the name in your Robot Configuration. false = no live view (max FPS).
+        AprilTagVision vision = new AprilTagVision(hardwareMap, "Webcam 1", false);
+        vision.setManualExposure(6, 250);   // tune for your lighting; lower exposure = less blur
+
+        telemetry.setMsTransmissionInterval(100);
+        telemetry.addData("Camera", vision.getCameraState());
+        telemetry.addLine("Ready - press START");
+        telemetry.update();
+
+        waitForStart();
+
+        while (opModeIsActive()) {
+            vision.update();
+
+            telemetry.addData("FPS", "%.1f | Tags: %d | Latency: %.0f ms",
+                    vision.getFps(), vision.getTagCount(), vision.getLatencyMs());
+
+            AprilTagDetection tag = vision.getPrimary();
+            if (tag != null) {
+                AprilTagPoseFtc p = tag.ftcPose;
+                telemetry.addData("Primary", "ID %d (%s)  Conf=%.0f", tag.id, tag.metadata.name, tag.decisionMargin);
+                telemetry.addData("Pos (in)", "X=%+.1f  Fwd=%.1f  Up=%+.1f", p.x, p.y, p.z);
+                telemetry.addData("Dist2D / Bearing", "%.1f in / %+.1f deg", Math.hypot(p.x, p.y), p.bearing);
+                telemetry.addData("Pose (deg)", "Yaw=%+.1f  Pitch=%+.1f  Roll=%+.1f", p.yaw, p.pitch, p.roll);
+            } else {
+                telemetry.addLine("No tag");
+            }
+            telemetry.update();
+
+            // A test loop doesn't need to spin flat-out; in a real OpMode your drive loop sets the pace.
+            sleep(10);
+        }
+
+        vision.close();
+    }
+}
