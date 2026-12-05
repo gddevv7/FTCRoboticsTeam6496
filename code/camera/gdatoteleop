@@ -1,0 +1,192 @@
+package org.firstinspires.ftc.teamcode;
+
+import android.graphics.Color;
+
+import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+@Autonomous(name="NickAuto")
+public class nickauto extends LinearOpMode {
+
+    //Shooter
+    static final double SHOOTER_RPM = 3100;          //target for BOTH shooters
+    static final double SHOOTER_TPR = 28;            //ticks per rev, 6000 rpm motor
+    static final double SHOOTER_TOLERANCE_RPM = 50;  //"at speed" window
+    static final double SPINUP_TIMEOUT = 3.0;        //seconds to wait for speed before firing anyway
+    static final double FIRE_SECONDS = 2.5;          //how long the release servos stay open
+
+    //Servo positions (same names/values as TeleOp where they exist)
+    static final double ServPospollenRelease = 0.1;
+    static final double ServPosnectarRelease = 0.5;
+    static final double ServPosshotBlocker = 0.3;    //assumed OPEN position, 0 = closed
+    static final double RAMP_A_POS = 0;              //copy the values you tuned in TeleOp
+    static final double RAMP_B_POS = 0;
+
+    //Drivetrain
+    static final double DRIVE_TPR = 537.7;           //goBILDA 312 rpm motor
+    static final double WHEEL_DIAMETER_IN = 3.78;    //96 mm mecanum
+    static final double TILE_IN = 24;
+    static final double DRIVE_TILES = 4;
+    static final double TRACK_WIDTH_IN = 14;         //measure: left-right wheel center distance
+    static final double WHEEL_BASE_IN = 14;          //measure: front-back wheel center distance
+    static final double DRIVE_SPEED_TPS = 1500;      //max is about 2500, slower = more accurate
+    static final double MOVE_TIMEOUT = 10;           //seconds, safety stop for any drive move
+
+    static final double TICKS_PER_INCH = DRIVE_TPR / (Math.PI * WHEEL_DIAMETER_IN);
+
+//-----------------------------------------
+    DcMotorEx leftf, leftb, rightf, rightb, leftShot, rightShot;
+    Servo pollenRelease, nectarRelease, shotBlocker, rampA, rampB;
+    LynxModule controlHub;
+    DcMotorEx[] driveMotors;
+
+    @Override
+    public void runOpMode() throws InterruptedException {
+
+        //Control Hub
+        leftf = hardwareMap.get(DcMotorEx.class, "Left_front");
+        leftb = hardwareMap.get(DcMotorEx.class, "Left_back");
+        leftShot = hardwareMap.get(DcMotorEx.class, "Left_shot");
+        pollenRelease = hardwareMap.get(Servo.class, "Release_pollen");
+        rampA = hardwareMap.get(Servo.class, "RampA");
+
+        //Expansion hub
+        rightf = hardwareMap.get(DcMotorEx.class, "Right_front");
+        rightb = hardwareMap.get(DcMotorEx.class, "Right_back");
+        rightShot = hardwareMap.get(DcMotorEx.class, "Right_shot");
+        nectarRelease = hardwareMap.get(Servo.class, "Release_nectar");
+        shotBlocker = hardwareMap.get(Servo.class, "Shot_blocker");
+        rampB = hardwareMap.get(Servo.class, "RampB");
+
+        //Name must match the Control Hub's name in your robot configuration
+        controlHub = hardwareMap.get(LynxModule.class, "Control Hub");
+
+        driveMotors = new DcMotorEx[]{leftf, leftb, rightf, rightb};
+        DcMotorEx[] allMotors = {leftf, leftb, rightf, rightb, leftShot, rightShot};
+
+        for (DcMotorEx m : allMotors) {
+            m.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+            m.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        }
+        for (DcMotorEx m : driveMotors) {
+            m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        }
+        leftShot.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+        rightShot.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+
+        //Same directions as TeleOp
+        leftf.setDirection(DcMotorSimple.Direction.REVERSE);
+        leftb.setDirection(DcMotorSimple.Direction.REVERSE);
+        rightf.setDirection(DcMotorSimple.Direction.FORWARD);
+        rightb.setDirection(DcMotorSimple.Direction.FORWARD);
+        leftShot.setDirection(DcMotorSimple.Direction.REVERSE);
+
+        rampB.setDirection(Servo.Direction.REVERSE);
+        nectarRelease.setDirection(Servo.Direction.REVERSE);
+
+        pollenRelease.setPosition(0);
+        nectarRelease.setPosition(0);
+        shotBlocker.setPosition(0);
+        rampA.setPosition(RAMP_A_POS);
+        rampB.setPosition(RAMP_B_POS);
+
+        telemetry.addLine("Ready. Start position fixed, wheels on the ground.");
+        telemetry.update();
+
+        waitForStart();
+        if (isStopRequested()) {
+            return;
+        }
+
+        //1. Spin up and fire the preloaded pieces
+        spinUpShooters();
+        fire();
+        stopShooters();
+
+        //2. Drive forward 4 tiles
+        moveTicks((int) Math.round(DRIVE_TILES * TILE_IN * TICKS_PER_INCH),
+                  (int) Math.round(DRIVE_TILES * TILE_IN * TICKS_PER_INCH));
+
+        //3. Turn left 90 degrees (left wheels back, right wheels forward)
+        int turnTicks = (int) Math.round(Math.toRadians(90) * ((TRACK_WIDTH_IN + WHEEL_BASE_IN) / 2) * TICKS_PER_INCH);
+        moveTicks(-turnTicks, turnTicks);
+    }
+
+    private void spinUpShooters() {
+        double targetticks = (SHOOTER_RPM / 60) * SHOOTER_TPR;
+        leftShot.setVelocity(targetticks);
+        rightShot.setVelocity(targetticks);
+
+        ElapsedTime timer = new ElapsedTime();
+        while (opModeIsActive() && timer.seconds() < SPINUP_TIMEOUT) {
+            double rpm1 = Math.abs(leftShot.getVelocity()) / SHOOTER_TPR * 60;
+            double rpm2 = Math.abs(rightShot.getVelocity()) / SHOOTER_TPR * 60;
+            boolean ready = Math.abs(rpm1 - SHOOTER_RPM) <= SHOOTER_TOLERANCE_RPM
+                         && Math.abs(rpm2 - SHOOTER_RPM) <= SHOOTER_TOLERANCE_RPM;
+
+            telemetry.addData("Spinning up, target RPM", SHOOTER_RPM);
+            telemetry.addData("Pollen shooter RPM", "%.0f", rpm1);
+            telemetry.addData("Nectar shooter RPM", "%.0f", rpm2);
+            telemetry.update();
+
+            if (ready) {
+                controlHub.setConstant(Color.GREEN);
+                break;
+            }
+        }
+    }
+
+    private void fire() {
+        shotBlocker.setPosition(ServPosshotBlocker);
+        nectarRelease.setPosition(ServPosnectarRelease);
+        pollenRelease.setPosition(ServPospollenRelease);
+        pause(FIRE_SECONDS);
+        nectarRelease.setPosition(0);
+        pollenRelease.setPosition(0);
+        shotBlocker.setPosition(0);
+    }
+
+    private void stopShooters() {
+        leftShot.setVelocity(0);
+        rightShot.setVelocity(0);
+        controlHub.setConstant(Color.BLACK);
+    }
+
+    //Positive ticks = that side drives forward. Same ticks on both sides = straight line.
+    private void moveTicks(int leftTicks, int rightTicks) {
+        int[] targets = {leftTicks, leftTicks, rightTicks, rightTicks};
+
+        for (int i = 0; i < driveMotors.length; i++) {
+            driveMotors[i].setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+            driveMotors[i].setTargetPosition(targets[i]);
+            driveMotors[i].setMode(DcMotor.RunMode.RUN_TO_POSITION);
+            driveMotors[i].setVelocity(DRIVE_SPEED_TPS);
+        }
+
+        ElapsedTime timeout = new ElapsedTime();
+        while (opModeIsActive() && timeout.seconds() < MOVE_TIMEOUT
+                && (leftf.isBusy() || leftb.isBusy() || rightf.isBusy() || rightb.isBusy())) {
+            telemetry.addData("Left front", "%d / %d", leftf.getCurrentPosition(), targets[0]);
+            telemetry.addData("Right front", "%d / %d", rightf.getCurrentPosition(), targets[2]);
+            telemetry.update();
+        }
+
+        for (DcMotorEx m : driveMotors) {
+            m.setVelocity(0);
+            m.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        }
+    }
+
+    private void pause(double seconds) {
+        ElapsedTime timer = new ElapsedTime();
+        while (opModeIsActive() && timer.seconds() < seconds) {
+            idle();
+        }
+    }
+}
