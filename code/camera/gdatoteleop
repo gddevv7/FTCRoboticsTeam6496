@@ -11,8 +11,8 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
-@Autonomous(name="NickAuto")
-public class nickauto extends LinearOpMode {
+@Autonomous(name="gdatoteleop")
+public class gdatoteleop extends LinearOpMode {
 
     //Shooter
     static final double SHOOTER_RPM = 3100;          //target for BOTH shooters
